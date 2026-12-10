@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Full licence exam trainer</title>
-<meta name="claude:search" content="A trainer for the UK amateur radio Full licence exam. Drill the multiple-choice question bank with spaced repetition, take timed 58-question mock exams, and watch an estimated chance of passing build across the 58 exam question slots. A flashcard quiz app with a progress dashboard, also known as a ham radio exam revision tool.">
+<meta name="claude:search" content="A trainer for the UK amateur radio Full licence exam. Drill the multiple-choice question bank with spaced repetition, take timed mock exams in the Full or Direct to Full format, and watch an estimated chance of passing build across the question pools. A flashcard quiz app with a progress dashboard, also known as a ham radio exam revision tool.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -84,6 +84,9 @@ main{max-width:860px;margin:0 auto;padding:20px 16px 80px;display:flex;flex-dire
 .scorebar{position:relative;height:14px;border-radius:7px;background:var(--w0);margin-top:6px}
 .scorebar i{position:absolute;left:0;top:0;bottom:0;border-radius:7px;background:var(--accent)}
 .scorebar b{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink)}
+.barwrap+.barwrap{margin-top:14px}
+.warn{border-left:4px solid var(--accent)}
+a.btn{text-decoration:none;color:inherit;display:inline-block}
 .scorebar span{position:absolute;top:20px;transform:translateX(-50%);font:500 .72rem var(--mono);color:var(--muted);white-space:nowrap}
 .cta{display:flex;flex-direction:column;gap:8px;align-items:stretch}
 
@@ -144,6 +147,7 @@ main{max-width:860px;margin:0 auto;padding:20px 16px 80px;display:flex;flex-dire
 .secbar{display:grid;grid-template-columns:minmax(120px,1.4fr) 3fr auto;gap:10px;align-items:center;font-size:.9rem}
 .secbar .bar{height:8px;border-radius:4px;background:var(--w0);overflow:hidden}
 .secbar .bar i{display:block;height:100%;background:var(--w2)}
+.secbar .num{min-width:5ch;text-align:right}
 
 /* Lists */
 table{width:100%;border-collapse:collapse;font-size:.9rem}
@@ -161,7 +165,7 @@ input[type=search]{min-width:200px}
 input[type=search],input[type=date],select{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 10px}
 label.check{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
 label.check input{margin-top:5px}
-ol.how{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;max-width:68ch}
+ol.how,ul.how{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;max-width:68ch}
 @media (hover:none){.btn kbd{display:none}}
 @media (prefers-reduced-motion:no-preference){.opt,.btn{transition:border-color .12s,background-color .12s}}
 </style>
@@ -177,11 +181,25 @@ ol.how{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;max
 <script>
 (function(){
 'use strict';
-var PASS=35, DAY=864e5, STEP=[60e3,8*60e3], MAXFAIL=6, MAXLEARN=30, LS='hamfull.v1', MOCK_SECS=7200;
+var DAY=864e5, STEP=[60e3,8*60e3], MAXFAIL=6, MAXLEARN=30, LS='hamfull.v1';
+var SYLLABUS='https://rsgb.services/public/exams/specifications/D2F_syllabus_V2.1_FINAL.pdf';
+/* Exam formats. full: the three-tier Full paper this bank was written for, one question per pool.
+   d2f: Direct to Full, syllabus issue 2.1: a fixed number of questions per section, marked in two parts. */
+var FMT={
+  full:{n:58,secs:7200,order:['AAR','ATA','ATR','AFA','AP','AEMC','AOPP','AS','AMC'],alloc:{},parts:[{name:'Whole paper',pre:null,pass:35}]},
+  d2f:{n:75,secs:9000,order:['AAR','AOPP','ATA','ATR','AFA','AP','AEMC','AS','AMC'],alloc:{AAR:12,AOPP:6,ATA:10,ATR:11,AFA:8,AP:5,AEMC:10,AS:8,AMC:5},
+    parts:[{name:'Part 1 · licensing and operating',pre:['AAR','AOPP'],pass:14},{name:'Part 2 · all other sections',pre:['ATA','ATR','AFA','AP','AEMC','AS','AMC'],pass:36}]}
+};
+var GAPS=[['Licensing','the nature of the licence, licence types and call signs, operators and supervision, unattended and remote operation.'],
+  ['Operating','calling CQ, call sign prefixes, the phonetic alphabet, Q codes, RST reports, logs, repeaters, digital voice and data modes, satellites.'],
+  ['Feeders and antennas','antenna concepts (radiation patterns, gain and ERP, polarisation), plugs and sockets.'],
+  ['Safety','using tools and soldering irons, working at height.'],
+  ['Measurements and construction','the resistor colour code, soldering.']];
+function F(){ return FMT[S.set.fmt]||FMT.d2f; }
 var SEC={AAR:'Licensing',ATA:'Technical aspects',ATR:'Transmitters and receivers',AFA:'Feeders and antennas',AP:'Propagation',AEMC:'EMC',AOPP:'Operating practices',AS:'Safety',AMC:'Measurements and construction'};
 var SECORDER=['AAR','ATA','ATR','AFA','AP','AEMC','AOPP','AS','AMC'];
-var VIEWS=[['home','Home'],['study','Study'],['mock','Mock exam'],['slots','Slots'],['browse','Browse'],['plan','Plan']];
-var Q=[],BY={},TAGS=[],SLOT={},PRI=[],ORDER=[];
+var VIEWS=[['home','Home'],['study','Study'],['mock','Mock exam'],['slots','Pools'],['browse','Browse'],['plan','Plan']];
+var Q=[],BY={},TAGS=[],SLOT={};
 var app=document.getElementById('app'), view='home', ses=null, mockResult=null, mockTick=null, autoT=null;
 var S=load();
 
@@ -206,7 +224,7 @@ function fmtTime(s){ s=Math.max(0,Math.round(s)); var hh=s/3600|0, mm=(s%3600)/6
 function inDays(n){ return n<=0?'today':n===1?'tomorrow':'in '+n+' days'; }
 
 /* ---------- state ---------- */
-function blank(){ return {cards:{},set:{exam:'',shuffle:true,auto:true,order:'smart'},days:{},mocks:[],first:[0,0],u:0,reset:0,mock:null}; }
+function blank(){ return {cards:{},set:{exam:'',shuffle:true,auto:true,order:'smart',fmt:'d2f'},days:{},mocks:[],first:[0,0],u:0,reset:0,mock:null}; }
 function load(){
   var s=blank();
   try{ var raw=localStorage.getItem(LS); if(raw){ var o=JSON.parse(raw); if(o&&typeof o==='object'){
@@ -249,7 +267,7 @@ function mockGrade(id,ok,now){
   else { c=c.slice(); if(c[0]===2) c[3]=Math.max(1,Math.round(c[3]*0.3)); c[0]=1; c[1]=0; c[2]=now; c[4]=now; c[5]++; c[6]++; }
   S.cards[id]=c; markDirty('p_'+BY[id].t);
 }
-function newOrder(){ return S.set.order==='exam'?Q:ORDER; }
+function newOrder(){ var f=F(); return S.set.order==='exam'?f.syl:f.list; }
 function pickSmart(now,lastId){
   var td=dayNum(now), nLearn=0, nFail=0, ld=null, ls=null, rev=[], nw=null, lastIsLearn=false, list=newOrder(), i, q, c;
   for(i=0;i<list.length;i++){ q=list[i]; c=S.cards[q.id];
@@ -282,13 +300,17 @@ function pKnow(c,now,g){
   var el=Math.max(0,(now-c[4])/DAY), R=Math.pow(0.9,el/Math.max(1,c[3]));
   return R+(1-R)*0.25;
 }
+function dpAdd(dist,p){ var nd=new Array(dist.length+1).fill(0); for(var i=0;i<dist.length;i++){ nd[i]+=dist[i]*(1-p); nd[i+1]+=dist[i]*p; } return nd; }
 function model(){
-  var now=Date.now(), g=guess(), dist=[1], exp=0, locked=0, ps={};
-  TAGS.forEach(function(t){ var qs=SLOT[t].qs, p=0; qs.forEach(function(q){ p+=pKnow(S.cards[q.id],now,g); }); p/=qs.length;
-    ps[t]=p; exp+=p; if(p>=0.85) locked++;
-    var nd=new Array(dist.length+1).fill(0); for(var i=0;i<dist.length;i++){ nd[i]+=dist[i]*(1-p); nd[i+1]+=dist[i]*p; } dist=nd; });
-  var pass=0; for(var i=PASS;i<dist.length;i++) pass+=dist[i];
-  return {pass:pass,exp:exp,locked:locked,ps:ps};
+  var now=Date.now(), g=guess(), f=F(), locked=0, ps={}, exp=0, pass=1;
+  TAGS.forEach(function(t){ var qs=SLOT[t].qs, p=0; qs.forEach(function(q){ p+=pKnow(S.cards[q.id],now,g); }); p/=qs.length; ps[t]=p; if(p>=0.85) locked++; });
+  var parts=f.parts.map(function(pt){ var dist=[1], e=0, ok=0, i;
+    pt.pre.forEach(function(pre){ var tags=f.pools[pre], n=f.alloc[pre], mean=0, j, p;
+      tags.forEach(function(t){ mean+=ps[t]; }); mean/=tags.length;
+      for(j=0;j<n;j++){ p=n===tags.length?ps[tags[j]]:mean; dist=dpAdd(dist,p); e+=p; } });
+    for(i=pt.pass;i<dist.length;i++) ok+=dist[i];
+    exp+=e; pass*=ok; return {exp:e,ok:ok}; });
+  return {pass:pass,exp:exp,locked:locked,ps:ps,parts:parts};
 }
 function level(p){ return p>=0.85?4:p>=0.7?3:p>=0.5?2:p>=0.35?1:0; }
 function slotLearned(t){ var n=0; SLOT[t].qs.forEach(function(q){ var c=S.cards[q.id]; if(c&&c[0]===2) n++; }); return n; }
@@ -320,32 +342,46 @@ function planLine(cn){
   var per=Math.ceil(cn.fresh/Math.max(1,left-2));
   return left+' days to go. '+per+' new questions a day gets through the whole bank with two days spare ('+rec[2]+' new so far today).';
 }
+function gapPanel(){
+  return h('section',{class:'panel stack warn'},
+    h('h2',{text:'This bank is not the whole Direct to Full paper'}),
+    h('p',{style:'max-width:68ch',text:'These '+Q.length+' questions were written for the three-tier Full exam, which assumes you already hold Foundation and Intermediate. Direct to Full examines all three levels in one paper. Its syllabus has topics with no questions here:'}),
+    h('ul',{class:'how'},GAPS.map(function(g){ return h('li',null,h('strong',{text:g[0]+': '}),g[1]); })),
+    h('p',{style:'max-width:68ch',text:'In every other topic the bank holds Full-level questions only, so simpler Foundation and Intermediate points can still come up. Licensing and operating matters most: it needs 14 of 18, and most of the missing topics sit there. Learn them from the syllabus and the RSGB books.'}),
+    h('div',{class:'row'},h('a',{class:'btn',href:SYLLABUS,target:'_blank',rel:'noopener'},'Open the syllabus'),
+      h('button',{class:'btn',type:'button',onclick:function(){ go('plan'); }},'Sitting the 58-question Full exam instead?')));
+}
 function renderHome(){
-  var m=model(), cn=counts(), td=String(today()), rec=S.days[td]||[0,0,0,0];
+  var f=F(), d2f=f===FMT.d2f, m=model(), cn=counts(), td=String(today()), rec=S.days[td]||[0,0,0,0];
   var nw=null, list=newOrder(); for(var i=0;i<list.length;i++) if(!S.cards[list[i].id]){ nw=list[i]; break; }
   var passTxt=m.pass<0.005?'<1%':m.pass>0.995?'>99%':pct(m.pass);
-  var nextTxt=nw?('Next new slot: '+nw.t+', '+SLOT[nw.t].topic+'. '+SLOT[nw.t].qs.length+' questions in the pool for 1 exam mark.'):'Every question has been introduced.';
+  var nextTxt=nw?('Next new pool: '+nw.t+', '+SLOT[nw.t].topic+'. '+SLOT[nw.t].qs.length+' questions'+(d2f?'.':' for 1 exam mark.')):'Every question has been introduced.';
+  var bars=f.parts.map(function(pt,i){ var e=m.parts[i].exp, at=(pt.pass/pt.n*100).toFixed(1)+'%';
+    return h('div',{class:'barwrap'},
+      h('div',{class:'small'},f.parts.length>1?pt.name:'Projected score',' ',h('span',{class:'num muted',text:e.toFixed(1)+' / '+pt.n})),
+      h('div',{class:'scorebar'},h('i',{style:'width:'+(e/pt.n*100).toFixed(1)+'%'}),h('b',{style:'left:'+at}),h('span',{style:'left:'+at,text:'pass '+pt.pass}))); });
   var hero=h('section',{class:'panel hero'},
     h('div',{class:'stack'},
-      h('span',{class:'label',text:'If you sat the exam today'}),
-      h('div',{class:'bigfig'},passTxt,h('small',{text:'estimated chance of passing'})),
-      h('div',null,
-        h('div',{class:'scorebar'},h('i',{style:'width:'+(m.exp/58*100).toFixed(1)+'%'}),h('b',{style:'left:'+(PASS/58*100).toFixed(1)+'%'}),h('span',{style:'left:'+(PASS/58*100).toFixed(1)+'%',text:'pass 35'}))),
-      h('p',{class:'small muted',style:'margin-top:14px'},'Projected score ',h('span',{class:'num',text:m.exp.toFixed(1)+' / 58'}),' · ',h('span',{class:'num',text:m.locked}),' of 58 slots locked in')),
+      h('span',{class:'label',text:d2f?'Direct to Full · if you sat it today':'If you sat the exam today'}),
+      h('div',{class:'bigfig'},passTxt,h('small',{text:d2f?'chance of passing, on this bank’s questions only':'estimated chance of passing'})),
+      bars,
+      h('p',{class:'small muted',style:'margin-top:14px'},h('span',{class:'num',text:m.locked}),' of '+TAGS.length+' pools locked in')),
     h('div',{class:'cta'},
       h('button',{class:'btn primary big',type:'button',onclick:function(){ go('study'); }},'Study now ',h('kbd',{text:'Enter'})),
       h('p',{class:'small'},h('span',{class:'num',text:cn.due}),' due · ',h('span',{class:'num',text:cn.learn}),' learning · ',h('span',{class:'num',text:cn.fresh}),' new'),
       h('p',{class:'small muted',text:nextTxt})));
-  var strip=h('div',{class:'strip'},SECORDER.map(function(p){
-    var tags=TAGS.filter(function(t){ return prefix(t)===p; });
-    return h('div',{class:'grp'},h('span',{class:'label',text:SEC[p]}),h('div',{class:'cells'},tags.map(function(t){
+  var strip=h('div',{class:'strip'},f.order.map(function(p){
+    return h('div',{class:'grp'},h('span',{class:'label',text:SEC[p]+(d2f?' · '+f.alloc[p]+' marks':'')}),h('div',{class:'cells'},f.pools[p].map(function(t){
       var sl=SLOT[t]; return h('button',{class:'cell',type:'button','data-l':level(m.ps[t]),title:t+' · '+sl.topic+' · '+sl.qs.length+' questions · '+pct(m.ps[t])+' likely',
         'aria-label':t+', '+sl.qs.length+' questions, '+pct(m.ps[t])+' likely',onclick:function(){ drill(sl.qs.map(function(q){ return q.id; }),t+' · '+sl.topic); }},sl.qs.length); }))); }));
   var acc=rec[0]?pct(rec[1]/rec[0]):'–';
   setApp(hero,
+    d2f?gapPanel():null,
     h('section',{class:'panel stack'},
-      h('h2',{text:'The 58 questions on your paper'}),
-      h('p',{class:'small muted',style:'max-width:68ch',text:'Each cell is one question on the exam, drawn from its own pool. The number is the pool size. Small pools are the cheapest marks, so new questions arrive smallest pool first. Tap a cell to drill that pool.'}),
+      h('h2',{text:d2f?'The 75 questions on your paper, by section':'The 58 questions on your paper'}),
+      h('p',{class:'small muted',style:'max-width:68ch',text:d2f
+        ?'The paper takes a fixed number of questions from each section, shown beside its name. Each cell is one pool of questions in this bank and the number is its size. Licensing and operating come first because that part has its own pass mark of 14 out of 18. Tap a cell to drill that pool.'
+        :'Each cell is one question on the exam, drawn from its own pool. The number is the pool size. Small pools are the cheapest marks, so new questions arrive smallest pool first. Tap a cell to drill that pool.'}),
       strip,
       h('div',{class:'legend'},[['var(--w0)','not yet'],['var(--w1)','started'],['var(--w2)','half'],['var(--w3)','strong'],['var(--w4)','locked in']].map(function(l){ return h('span',null,h('i',{style:'background:'+l[0]}),l[1]); }))),
     h('section',{class:'tiles'},
@@ -359,7 +395,7 @@ function renderHome(){
       h('div',{class:'row'},
         h('button',{class:'btn',type:'button',onclick:function(){ go('mock'); }},'Take a mock exam'),
         h('button',{class:'btn',type:'button',disabled:!cn.weak.length,onclick:function(){ drill(cn.weak,'Weak questions'); }},'Drill weak questions ('+cn.weak.length+')'),
-        h('button',{class:'btn',type:'button',onclick:function(){ go('plan'); }},'Exam date and settings'))));
+        h('button',{class:'btn',type:'button',onclick:function(){ go('plan'); }},'Exam, date and settings'))));
 }
 function tile(label,v){ return h('div',{class:'tile'},h('div',{class:'label',text:label}),h('div',{class:'v',text:v})); }
 
@@ -443,45 +479,63 @@ function renderDone(){
 }
 
 /* ---------- mock exam ---------- */
+function mockFmt(m){ return FMT[m.f]||FMT.full; }
+function mockRec(x){ var sc=+x.score||0; return {t:+x.t,score:sc,secs:+x.secs||0,n:+x.n||58,ok:x.ok!=null?(+x.ok?1:0):(sc>=35?1:0),f:x.f==='d2f'?'d2f':'full',p:Array.isArray(x.p)?x.p.slice(0,2).map(Number):null}; }
+function drawPaper(f){
+  var ids=[];
+  f.order.forEach(function(p){ var pools=shuffle(f.pools[p].slice()), n=f.alloc[p], used={}, picks=[], i=0, guard=(n+1)*pools.length;
+    while(picks.length<n&&guard-->0){ var qs=SLOT[pools[i++%pools.length]].qs.filter(function(q){ return !used[q.id]; });
+      if(qs.length){ var q=qs[Math.random()*qs.length|0]; used[q.id]=1; picks.push(q); } }
+    picks.sort(function(a,b){ return TAGS.indexOf(a.t)-TAGS.indexOf(b.t); });
+    picks.forEach(function(q){ ids.push(q.id); }); });
+  return ids;
+}
 function startMock(){
-  var ids=TAGS.map(function(t){ var qs=SLOT[t].qs; return qs[Math.random()*qs.length|0].id; });
-  S.mock={ids:ids,ord:ids.map(function(){ return S.set.shuffle?shuffle([0,1,2,3]):[0,1,2,3]; }),ans:ids.map(function(){ return -1; }),flag:ids.map(function(){ return 0; }),t0:Date.now(),i:0};
+  var f=F(), ids=drawPaper(f);
+  S.mock={f:f.key,ids:ids,ord:ids.map(function(){ return S.set.shuffle?shuffle([0,1,2,3]):[0,1,2,3]; }),ans:ids.map(function(){ return -1; }),flag:ids.map(function(){ return 0; }),t0:Date.now(),i:0};
   mockResult=null; save(); renderMock();
 }
 function finishMock(){
-  var m=S.mock, now=Date.now(), score=0, sec={}, wrong=[];
+  var m=S.mock, f=mockFmt(m), now=Date.now(), score=0, sec={}, wrong=[];
   m.ids.forEach(function(id,i){ var q=BY[id], p=prefix(q.t), k=m.ans[i], ok=k>=0&&m.ord[i][k]===q.a;
     sec[p]=sec[p]||[0,0]; sec[p][1]++; if(ok){ score++; sec[p][0]++; } else wrong.push({id:id,pick:k>=0?m.ord[i][k]:-1});
     mockGrade(id,ok,now); });
-  mockResult={t:now,score:score,secs:Math.round((now-m.t0)/1000),sec:sec,wrong:wrong};
-  S.mocks.push({t:now,score:score,secs:mockResult.secs}); S.mock=null; touchMeta(); save(); renderMock();
+  var parts=f.parts.map(function(pt){ var g=0, n=0; pt.pre.forEach(function(p){ if(sec[p]){ g+=sec[p][0]; n+=sec[p][1]; } }); return [g,n,pt.pass]; });
+  var ok=parts.every(function(x){ return x[0]>=x[2]; }), secs=Math.round((now-m.t0)/1000);
+  mockResult={t:now,score:score,n:m.ids.length,secs:secs,sec:sec,wrong:wrong,parts:parts,ok:ok,f:f.key};
+  S.mocks.push({t:now,score:score,secs:secs,n:m.ids.length,ok:ok?1:0,f:f.key,p:parts.length>1?parts.map(function(x){ return x[0]; }):null});
+  S.mock=null; touchMeta(); save(); renderMock();
 }
 function renderMock(){
   clearInterval(mockTick);
   if(S.mock) return renderMockRun();
   if(mockResult) return renderMockResult();
-  var hist=S.mocks.slice().reverse();
+  var f=F(), d2f=f===FMT.d2f, hist=S.mocks.slice().reverse().map(mockRec);
   setApp(h('section',{class:'panel stack'},
-    h('h2',{text:'Mock exam'}),
-    h('p',{style:'max-width:68ch',text:'58 questions, one drawn at random from each slot, exactly how the real paper is built. Two hours on the clock, pass mark 35. No feedback until you finish. Anything you miss goes straight back into your study queue.'}),
+    h('h2',{text:d2f?'Mock exam · Direct to Full':'Mock exam · Full'}),
+    h('p',{style:'max-width:68ch',text:d2f
+      ?'75 questions in the real section split: 12 licensing, 6 operating, 10 technical, 11 transmitters and receivers, 8 feeders and antennas, 5 propagation, 10 EMC, 8 safety and 5 measurements. Two and a half hours on the clock. You need 14 of the 18 licensing and operating questions and 36 of the other 57. No feedback until you finish. Anything you miss goes straight back into your study queue.'
+      :'58 questions, one drawn at random from each pool. Two hours on the clock, pass mark 35. No feedback until you finish. Anything you miss goes straight back into your study queue.'}),
+    d2f?h('p',{class:'small muted',style:'max-width:68ch',text:'The real paper also covers topics this bank does not hold, listed on Home. A pass here is necessary, not enough.'}):null,
     h('div',{class:'row'},h('button',{class:'btn primary big',type:'button',onclick:startMock},'Start a mock exam'))),
     h('section',{class:'panel stack'},h('h2',{text:'Past mocks'}),
       hist.length?h('div',{class:'tablewrap'},h('table',null,h('thead',null,h('tr',null,h('th',{text:'When'}),h('th',{class:'n',text:'Score'}),h('th',{text:'Result'}),h('th',{class:'n',text:'Time'}))),
-        h('tbody',null,hist.map(function(x){ return h('tr',null,h('td',{text:new Date(x.t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}),
-          h('td',{class:'n num',text:x.score+' / 58'}),h('td',{class:x.score>=PASS?'pass':'fail',text:x.score>=PASS?'Pass':'Fail'}),h('td',{class:'n num',text:fmtTime(x.secs)})); }))))
-      :h('p',{class:'muted',text:'None yet. Take one once most of the strip above has colour. Three passes in a row at 42 or more means you are ready.'})));
+        h('tbody',null,hist.map(function(x){ var pf=FMT[x.f].parts; return h('tr',null,h('td',{text:new Date(x.t).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}),
+          h('td',{class:'n num'},x.score+' / '+x.n,x.p?h('div',{class:'small muted',text:x.p.map(function(g,i){ return g+'/'+pf[i].n; }).join(' + ')}):null),
+          h('td',{class:x.ok?'pass':'fail',text:x.ok?'Pass':'Fail'}),h('td',{class:'n num',text:fmtTime(x.secs)})); }))))
+      :h('p',{class:'muted',text:d2f?'None yet. Take one once most of the strip on Home has colour. Three passes in a row with marks to spare in both parts is the target.':'None yet. Take one once most of the strip on Home has colour. Three passes in a row at 42 or more means you are ready.'})));
 }
 function renderMockRun(){
-  var m=S.mock, i=m.i, q=BY[m.ids[i]], left=m.ans.filter(function(a){ return a<0; }).length, confirm=false;
+  var m=S.mock, f=mockFmt(m), N=m.ids.length, i=m.i, q=BY[m.ids[i]], left=m.ans.filter(function(a){ return a<0; }).length, confirm=false;
   var timer=h('span',{class:'timer'});
-  function tick(){ var rem=MOCK_SECS-(Date.now()-m.t0)/1000; timer.textContent=(rem<0?'+':'')+fmtTime(Math.abs(rem)); timer.classList.toggle('over',rem<0); }
+  function tick(){ var rem=f.secs-(Date.now()-m.t0)/1000; timer.textContent=(rem<0?'+':'')+fmtTime(Math.abs(rem)); timer.classList.toggle('over',rem<0); }
   tick(); mockTick=setInterval(tick,1000);
   var finishRow=h('div',{class:'row'});
   function drawFinish(){ finishRow.replaceChildren.apply(finishRow,confirm
     ?[h('span',{text:left?left+' unanswered. Finish anyway?':'Finish and mark it?'}),h('button',{class:'btn primary',type:'button',onclick:finishMock},'Yes, finish'),h('button',{class:'btn',type:'button',onclick:function(){ confirm=false; drawFinish(); }},'Keep going')]
     :[h('button',{class:'btn',type:'button',onclick:function(){ confirm=true; drawFinish(); }},'Finish exam')]); }
   drawFinish();
-  setApp(h('div',{class:'sesbar'},h('strong',{class:'num',text:'Question '+(i+1)+' of 58'}),timer,h('span',null,'Unanswered ',h('span',{class:'num',text:left}))),
+  setApp(h('div',{class:'sesbar'},h('strong',{class:'num',text:'Question '+(i+1)+' of '+N}),h('span',{text:SEC[prefix(q.t)]}),timer,h('span',null,'Unanswered ',h('span',{class:'num',text:left}))),
     h('section',{class:'panel stack'},
       h('p',{class:'qtext',text:q.q}),
       q.i?figure(q):null,
@@ -489,19 +543,22 @@ function renderMockRun(){
       h('div',{class:'row'},
         h('button',{class:'btn',type:'button',disabled:i===0,onclick:function(){ mockGo(i-1); }},'Previous'),
         h('button',{class:'btn',type:'button',onclick:function(){ m.flag[i]=m.flag[i]?0:1; save(); renderMockRun(); }},m.flag[i]?'Unflag':'Flag for later'),
-        h('button',{class:'btn primary',type:'button',disabled:i===57,onclick:function(){ mockGo(i+1); }},'Next'))),
+        h('button',{class:'btn primary',type:'button',disabled:i===N-1,onclick:function(){ mockGo(i+1); }},'Next'))),
     h('section',{class:'panel stack'},
       h('div',{class:'grid58'},m.ids.map(function(id,j){ return h('button',{class:'gq'+(m.ans[j]>=0?' done':'')+(m.flag[j]?' flag':'')+(j===i?' cur':''),type:'button','aria-label':'Question '+(j+1),onclick:function(){ mockGo(j); }},j+1); })),
       finishRow));
 }
 function mockPick(k){ var m=S.mock; m.ans[m.i]=m.ans[m.i]===k?-1:k; save(); renderMockRun(); }
-function mockGo(j){ var m=S.mock; m.i=clamp(j,0,57); save(); renderMockRun(); window.scrollTo(0,0); }
+function mockGo(j){ var m=S.mock; m.i=clamp(j,0,m.ids.length-1); save(); renderMockRun(); window.scrollTo(0,0); }
 function renderMockResult(){
-  var r=mockResult, ok=r.score>=PASS;
+  var r=mockResult, f=FMT[r.f], two=r.parts.length>1;
   setApp(h('section',{class:'panel stack'},
       h('span',{class:'label',text:'Mock exam result'}),
-      h('div',{class:'bigfig '+(ok?'pass':'fail')},r.score+' / 58',h('small',{text:(ok?'Pass':'Fail')+' · pass mark 35 · '+fmtTime(r.secs)+' used'})),
-      h('div',{class:'stack'},SECORDER.filter(function(p){ return r.sec[p]; }).map(function(p){ var s=r.sec[p];
+      h('div',{class:'bigfig '+(r.ok?'pass':'fail')},r.score+' / '+r.n,h('small',{text:(r.ok?'Pass':'Fail')+(two?'':' · pass mark '+r.parts[0][2])+' · '+fmtTime(r.secs)+' used'})),
+      two?h('div',{class:'stack'},r.parts.map(function(x,i){ var ok=x[0]>=x[2];
+        return h('p',null,h('strong',{text:f.parts[i].name+': '}),h('span',{class:'num '+(ok?'pass':'fail'),text:x[0]+' / '+x[1]}),' · need '+x[2]+' · ',h('span',{class:ok?'pass':'fail',text:ok?'passed':'not passed'})); })):null,
+      two&&!r.ok?h('p',{class:'small muted',text:'Both parts have to reach their pass mark on the same paper.'}):null,
+      h('div',{class:'stack'},f.order.filter(function(p){ return r.sec[p]; }).map(function(p){ var s=r.sec[p];
         return h('div',{class:'secbar'},h('span',{text:SEC[p]}),h('span',{class:'bar'},h('i',{style:'width:'+(s[0]/s[1]*100)+'%'})),h('span',{class:'num',text:s[0]+'/'+s[1]})); })),
       h('div',{class:'row'},
         h('button',{class:'btn primary',type:'button',disabled:!r.wrong.length,onclick:function(){ drill(r.wrong.map(function(w){ return w.id; }),'Mock exam misses'); }},'Drill the '+r.wrong.length+' you missed'),
@@ -512,16 +569,19 @@ function renderMockResult(){
         h('span',{class:'fail',text:w.pick<0?'Not answered':'You chose: '+q.o[w.pick]}),h('span',{class:'a',text:'Answer: '+q.o[q.a]})); })):null);
 }
 
-/* ---------- slots ---------- */
+/* ---------- pools ---------- */
 function renderSlots(){
-  var m=model();
+  var f=F(), d2f=f===FMT.d2f, m=model();
   setApp(h('section',{class:'panel stack'},
-    h('h2',{text:'Slots, cheapest marks first'}),
-    h('p',{class:'small muted',style:'max-width:68ch',text:'The paper takes one question from each of these 58 pools. Learning a pool of 3 buys the same single mark as learning a pool of 27, so the trainer works down this list.'}),
+    h('h2',{text:'Pools, cheapest marks first'}),
+    h('p',{class:'small muted',style:'max-width:68ch',text:d2f
+      ?'Each section of the paper has a fixed number of questions, shared here across that section’s pools. Licensing and operating come first because that part needs 14 of 18. After that the list runs from the fewest questions to learn per exam mark to the most.'
+      :'The paper takes one question from each of these 58 pools. Learning a pool of 3 buys the same single mark as learning a pool of 27, so the trainer works down this list.'}),
     h('div',{class:'tablewrap'},h('table',null,
-      h('thead',null,h('tr',null,h('th',{text:'Slot'}),h('th',{text:'Topic'}),h('th',{class:'n',text:'Pool'}),h('th',{class:'n',text:'Learned'}),h('th',{text:'Strength'}),h('th',null))),
-      h('tbody',null,PRI.map(function(t){ var sl=SLOT[t], p=m.ps[t];
-        return h('tr',null,h('td',{class:'num',text:t}),h('td',null,sl.topic,h('div',{class:'small muted',text:SEC[prefix(t)]})),h('td',{class:'n num',text:sl.qs.length}),h('td',{class:'n num',text:slotLearned(t)}),
+      h('thead',null,h('tr',null,h('th',{text:'Pool'}),h('th',{text:'Topic'}),h('th',{class:'n',text:'Questions'}),d2f?h('th',{class:'n',text:'Marks'}):null,h('th',{class:'n',text:'Learned'}),h('th',{text:'Strength'}),h('th',null))),
+      h('tbody',null,f.pri.map(function(t){ var sl=SLOT[t], p=m.ps[t], pre=prefix(t), w=f.alloc[pre]/f.pools[pre].length;
+        return h('tr',null,h('td',{class:'num',text:t}),h('td',null,sl.topic,h('div',{class:'small muted',text:SEC[pre]})),h('td',{class:'n num',text:sl.qs.length}),
+          d2f?h('td',{class:'n num',text:w===Math.round(w)?w:w.toFixed(1)}):null,h('td',{class:'n num',text:slotLearned(t)}),
           h('td',null,h('span',{class:'mini'},h('i',{style:'width:'+Math.round(p*100)+'%'})),' ',h('span',{class:'num small',text:pct(p)})),
           h('td',null,h('button',{class:'btn',type:'button',style:'padding:4px 10px',onclick:function(){ drill(sl.qs.map(function(q){ return q.id; }),t+' · '+sl.topic); }},'Drill'))); }))))));
 }
@@ -550,29 +610,47 @@ function renderBrowse(){
 
 /* ---------- plan and settings ---------- */
 function renderPlan(){
-  var cn=counts(), date=h('input',{type:'date',id:'exam-date',value:S.set.exam||''});
+  var f=F(), d2f=f===FMT.d2f, cn=counts(), date=h('input',{type:'date',id:'exam-date',value:S.set.exam||''});
   date.addEventListener('change',function(){ S.set.exam=date.value; touchMeta(); save(); renderPlan(); });
+  var fmt=h('select',{id:'exam-fmt'},h('option',{value:'d2f',text:'Direct to Full: 75 questions, 2½ hours'}),h('option',{value:'full',text:'Full, after Intermediate: 58 questions, 2 hours'}));
+  fmt.value=f.key; fmt.addEventListener('change',function(){ S.set.fmt=fmt.value; touchMeta(); save(); renderPlan(); });
   function check(id,key,label,note){ var cb=h('input',{type:'checkbox',id:id,checked:S.set[key]?true:null});
     cb.addEventListener('change',function(){ S.set[key]=cb.checked; touchMeta(); save(); });
     return h('label',{class:'check',for:id},cb,h('span',null,label,h('div',{class:'small muted',text:note}))); }
-  var order=h('select',{id:'new-order'},h('option',{value:'smart',text:'Cheapest marks first (smallest pools)'}),h('option',{value:'exam',text:'Syllabus order'}));
+  var order=h('select',{id:'new-order'},h('option',{value:'smart',text:'Cheapest marks first'}),h('option',{value:'exam',text:'Syllabus order'}));
   order.value=S.set.order; order.addEventListener('change',function(){ S.set.order=order.value; touchMeta(); save(); });
   var resetRow=h('div',{class:'row'}), arm=false;
   function drawReset(){ resetRow.replaceChildren.apply(resetRow,arm
     ?[h('span',{text:'This wipes all progress on every device. Sure?'}),h('button',{class:'btn danger',type:'button',onclick:doReset},'Yes, wipe it'),h('button',{class:'btn',type:'button',onclick:function(){ arm=false; drawReset(); }},'Cancel')]
     :[h('button',{class:'btn danger',type:'button',onclick:function(){ arm=true; drawReset(); }},'Reset all progress')]); }
   drawReset();
-  setApp(h('section',{class:'panel stack'},h('h2',{text:'Exam date'}),
+  var how=d2f?[
+    'The paper is 75 questions in two and a half hours, marked in two parts. Part 1 is licensing and operating: 18 questions, 14 needed. Part 2 is the other seven sections: 57 questions, 36 needed. You have to pass both on the same paper.',
+    'Part 1 has the higher pass mark and the fewest questions to learn, so its pools arrive first. After that, pools arrive in order of fewest questions to learn per exam mark.',
+    'This bank does not cover every syllabus topic. Home lists what is missing. Learn those from the syllabus and the RSGB books: no amount of drilling here covers them.',
+    'Every question is a test, never a read. Guess if you have to: being wrong and corrected sticks better than reading the answer.',
+    'A missed question comes back in about a minute, then again about 8 minutes later. Two clean answers and it moves to tomorrow, then 3 days, then 8.',
+    'Answers are shuffled every time, so learn the words of the answer, never its letter.',
+    'The exam gives you a reference booklet with every formula, the licence schedule and a band plan. The formulae are not labelled, so practise spotting which one fits and rearranging it.',
+    'You are ready on this bank when three mocks running clear both parts with marks to spare: 16 or more of 18, and 42 or more of 57.'
+  ]:[
+    'The paper is 58 questions, one from each pool. Pass mark 35. A pool of 3 questions is worth the same mark as a pool of 27, so you learn the small pools first.',
+    'Every question is a test, never a read. Guess if you have to: being wrong and corrected sticks better than reading the answer.',
+    'A missed question comes back in about a minute, then again about 8 minutes later. Two clean answers and it moves to tomorrow, then 3 days, then 8.',
+    'Answers are shuffled every time. The bank repeats questions with the options in a different order, so learn the words of the answer, never its letter.',
+    'Stop adding new questions when mocks sit at 42 or more three times running. That is a seven mark cushion over the pass line.'
+  ];
+  setApp(h('section',{class:'panel stack'},h('h2',{text:'Which exam'}),
+      h('div',{class:'row'},h('label',{for:'exam-fmt',text:'I am sitting'}),fmt),
+      h('p',{class:'small muted',style:'max-width:68ch',text:d2f
+        ?'Direct to Full is one paper covering Foundation, Intermediate and Full. Sections: 12 licensing, 6 operating, 10 technical, 11 transmitters and receivers, 8 feeders and antennas, 5 propagation, 10 EMC, 8 safety, 5 measurements. Changing this keeps all your progress.'
+        :'The Full paper for holders of an Intermediate licence: 58 questions, pass mark 35. This is the exam the question bank was written for. Changing this keeps all your progress.'})),
+    h('section',{class:'panel stack'},h('h2',{text:'Exam date'}),
       h('div',{class:'row'},h('label',{for:'exam-date',text:'I sit the exam on'}),date),
       h('p',{text:planLine(cn)}),
       h('p',{class:'small muted',style:'max-width:68ch',text:'With a date set, reviews are pulled forward so every question you have learned comes round again in the last two days.'})),
     h('section',{class:'panel stack'},h('h2',{text:'How this gets you through fastest'}),
-      h('ol',{class:'how'},
-        h('li',{text:'The paper is 58 questions, one from each slot. Pass mark 35. A pool of 3 questions is worth the same mark as a pool of 27, so you learn the small pools first.'}),
-        h('li',{text:'Every question is a test, never a read. Guess if you have to: being wrong and corrected sticks better than reading the answer.'}),
-        h('li',{text:'A missed question comes back in about a minute, then again about 8 minutes later. Two clean answers and it moves to tomorrow, then 3 days, then 8.'}),
-        h('li',{text:'Answers are shuffled every time. The bank repeats questions with the options in a different order, so learn the words of the answer, never its letter.'}),
-        h('li',{text:'Stop adding new questions when mocks sit at 42 or more three times running. That is a seven mark cushion over the pass line.'}))),
+      h('ol',{class:'how'},how.map(function(t){ return h('li',{text:t}); }))),
     h('section',{class:'panel stack'},h('h2',{text:'Settings'}),
       check('set-shuffle','shuffle','Shuffle answer order','Leave on. Turn off only to see options in the order the bank lists them.'),
       check('set-auto','auto','Move on automatically after a correct answer','Wrong answers always wait for you.'),
@@ -614,7 +692,7 @@ function importProgress(o){
   var d=o.days&&typeof o.days==='object'?o.days:{};
   for(k in d){ if(!/^\d+$/.test(k)||!Array.isArray(d[k])) continue; var b=S.days[k]||(S.days[k]=[0,0,0,0]); for(i=0;i<4;i++) b[i]=Math.max(b[i],+d[k][i]||0); }
   var have={}; S.mocks.forEach(function(x){ have[x.t]=1; });
-  (Array.isArray(o.mocks)?o.mocks:[]).forEach(function(x){ if(x&&+x.t>floor&&!have[+x.t]){ have[+x.t]=1; S.mocks.push({t:+x.t,score:+x.score||0,secs:+x.secs||0}); } });
+  (Array.isArray(o.mocks)?o.mocks:[]).forEach(function(x){ if(x&&+x.t>floor&&!have[+x.t]){ have[+x.t]=1; S.mocks.push(mockRec(x)); } });
   S.mocks.sort(function(a,b){ return a.t-b.t; });
   if(Array.isArray(o.first)) for(i=0;i<2;i++) S.first[i]=Math.max(S.first[i],+o.first[i]||0);
   if(o.set&&typeof o.set==='object'&&!S.set.exam&&/^\d{4}-\d{2}-\d{2}$/.test(o.set.exam||'')) S.set.exam=o.set.exam;
@@ -670,7 +748,7 @@ function mergeMeta(r){
     for(i=0;i<4;i++){ if((+a[i]||0)>b[i]){ b[i]=+a[i]; changed=true; } else if(b[i]>(+a[i]||0)) push=true; } }
   for(k in S.days) if(!rd[k]) push=true;
   var have={}; S.mocks.forEach(function(x){ have[x.t]=1; });
-  (r.mocks||[]).forEach(function(x){ if(x&&x.t>(S.reset||0)&&!have[x.t]){ S.mocks.push({t:+x.t,score:+x.score,secs:+x.secs}); changed=true; } });
+  (r.mocks||[]).forEach(function(x){ if(x&&x.t>(S.reset||0)&&!have[x.t]){ S.mocks.push(mockRec(x)); changed=true; } });
   S.mocks.sort(function(a,b){ return a.t-b.t; });
   if(S.mocks.length>(r.mocks||[]).length) push=true;
   var rf=r.first||[0,0]; for(i=0;i<2;i++){ if((+rf[i]||0)>S.first[i]){ S.first[i]=+rf[i]; changed=true; } else if(S.first[i]>(+rf[i]||0)) push=true; }
@@ -721,8 +799,14 @@ function init(data){
   Q=data; Q.forEach(function(q){ BY[q.id]=q; (SLOT[q.t]=SLOT[q.t]||{tag:q.t,qs:[],topics:[]}).qs.push(q); if(SLOT[q.t].topics.indexOf(q.p)<0) SLOT[q.t].topics.push(q.p); });
   TAGS=Object.keys(SLOT).sort(function(a,b){ var pa=SECORDER.indexOf(prefix(a)), pb=SECORDER.indexOf(prefix(b)); return pa-pb||(+a.split('_')[1])-(+b.split('_')[1]); });
   TAGS.forEach(function(t){ SLOT[t].topic=SLOT[t].topics.join(' / '); });
-  PRI=TAGS.slice().sort(function(a,b){ return SLOT[a].qs.length-SLOT[b].qs.length||TAGS.indexOf(a)-TAGS.indexOf(b); });
-  PRI.forEach(function(t){ ORDER=ORDER.concat(SLOT[t].qs); });
+  Object.keys(FMT).forEach(function(key){ var f=FMT[key]; f.key=key; f.pools={}; f.syl=[]; f.list=[];
+    f.order.forEach(function(p){ f.pools[p]=TAGS.filter(function(t){ return prefix(t)===p; }); if(f.alloc[p]==null) f.alloc[p]=f.pools[p].length;
+      f.pools[p].forEach(function(t){ f.syl=f.syl.concat(SLOT[t].qs); }); });
+    f.parts.forEach(function(pt){ pt.pre=pt.pre||f.order; pt.n=0; pt.pre.forEach(function(p){ pt.n+=f.alloc[p]; }); });
+    var part=function(t){ for(var i=0;i<f.parts.length;i++) if(f.parts[i].pre.indexOf(prefix(t))>=0) return i; return 0; };
+    var cost=function(t){ var p=prefix(t); return SLOT[t].qs.length*f.pools[p].length/f.alloc[p]; };
+    f.pri=TAGS.slice().sort(function(a,b){ return part(a)-part(b)||cost(a)-cost(b)||TAGS.indexOf(a)-TAGS.indexOf(b); });
+    f.pri.forEach(function(t){ f.list=f.list.concat(SLOT[t].qs); }); });
   Object.keys(S.cards).forEach(function(id){ if(!BY[id]) delete S.cards[id]; });
   if(S.mock&&(!Array.isArray(S.mock.ids)||S.mock.ids.some(function(id){ return !BY[id]; }))) S.mock=null;
   var keys=Object.keys(S.days).sort(); while(keys.length>90) delete S.days[keys.shift()];
